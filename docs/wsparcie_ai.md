@@ -7,3 +7,5 @@
 - Claude, napisanie src/env.py i testy
 
 - Skrypt testowy powstał z pomocą AI
+
+- Stworzenie agentów, strojenie

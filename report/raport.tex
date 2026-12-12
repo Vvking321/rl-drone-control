@@ -146,55 +146,186 @@ Elementy formalizacji, które mogą jeszcze wymagać korekty po pierwszych testa
 
 \section{Implementacja}
 
+Projekt został zaimplementowany w języku Python 3.12 z wykorzystaniem bibliotek \texttt{numpy} (obliczenia, tablica Q), \texttt{gymnasium} (standardowy interfejs środowiska) oraz \texttt{matplotlib} (wykresy). Wersje bibliotek zapisano w pliku \texttt{requirements.txt}.
+
 \subsection{Struktura repozytorium}
 
-Należy krótko opisać strukturę repozytorium i najważniejsze pliki projektu.
+Kod środowiska i agentów znajduje się w katalogu \nolinkurl{src/}, a skrypty uruchamiające eksperymenty w katalogu \nolinkurl{experiments/}. Wyniki (pliki CSV, wykresy, zapisane tablice Q) są zapisywane w katalogu \nolinkurl{results/}.
 
 \begin{verbatim}
-repozytorium/
+rl-drone-control/
 |-- src/
+|   |-- env.py              środowisko (symulacja drona)
+|   |-- evaluate.py         uruchamianie epizodów i metryki
+|   `-- agents/
+|       |-- baselines.py    agenci bazowi: losowy, progowy, PID
+|       `-- qlearning.py    agent Q-learning (tablica Q)
 |-- experiments/
-|-- report/
-|-- results/
+|   |-- tune_pid.py         dobór wzmocnień regulatora PID
+|   |-- run_baselines.py    ocena agentów bazowych
+|   `-- train_qlearning.py  uczenie i ocena agenta Q-learning
+|-- scripts/
+|   |-- check_env.py        sprawdzenie zainstalowanych bibliotek
+|   `-- test_env.py         testy środowiska
+|-- results/                wyniki, wykresy, tablice Q
+|-- report/                 raport w LaTeX-u
+|-- docs/                   rejestr wsparcia AI
+|-- requirements.txt
 `-- README.md
 \end{verbatim}
 
 \subsection{Środowisko}
 
-Należy opisać sposób implementacji środowiska, w szczególności funkcje inicjalizacji epizodu oraz wykonania kroku środowiska.
+Środowisko zaimplementowano jako klasę \texttt{DroneAltitudeEnv} (plik \nolinkurl{src/env.py}) dziedziczącą po \texttt{gymnasium.Env}. Przestrzeń akcji to \texttt{Discrete(3)}, a przestrzeń obserwacji to czterowymiarowy wektor $[e_t, v_t, b_t, u_t]$ typu \texttt{Box}. Przyjęte wartości parametrów zestawiono w tabeli~\ref{tab:parametry}. Masę i maksymalny ciąg dobrano tak, aby zawis odpowiadał ciągowi $u = 0{,}5$, a współczynnik zużycia baterii tak, aby sam zawis przez cały epizod zużywał połowę baterii.
+
+\begin{table}[h]
+\centering
+\caption{Parametry środowiska.}
+\label{tab:parametry}
+\begin{tabular}{p{0.42\textwidth}p{0.20\textwidth}p{0.26\textwidth}}
+\toprule
+Parametr & Symbol & Wartość \\
+\midrule
+Masa drona & $m$ & 1~kg \\
+Przyspieszenie ziemskie & $g$ & 9{,}81~m/s$^2$ \\
+Maksymalny ciąg & $T_{\max}$ & $2mg \approx 19{,}62$~N \\
+Krok czasowy & $\Delta t$ & 0{,}05~s \\
+Zmiana ciągu po jednej akcji & $\delta_u$ & 0{,}05 \\
+Odchylenie standardowe wiatru & $\sigma_w$ & 0{,}5~m/s$^2$ \\
+Współczynnik zużycia baterii & $\kappa$ & 0{,}05~1/s \\
+Wysokość docelowa & $z_{\mathrm{ref}}$ & 5~m \\
+Wysokość początkowa & $z_0$ & losowo z $[2, 8]$~m \\
+Ciąg początkowy & $u_0$ & 0{,}5 (zawis) \\
+Maksymalny błąd wysokości & $e_{\max}$ & 5~m \\
+Limit kroków & $N_{\max}$ & 400 (20~s) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Metoda \texttt{reset()} ustawia generator liczb losowych na podstawie przekazanego ziarna (co zapewnia powtarzalność epizodów), losuje wysokość początkową, zeruje prędkość, ustawia ciąg zawisu i pełną baterię. Metoda \texttt{step(a)} wykonuje krok w kolejności opisanej w rozdziale~3, korzystając z prostego całkowania numerycznego (półjawna metoda Eulera):
+\begin{align}
+    u_{t+1} &= \operatorname{clip}\bigl(u_t + \delta_u\,(a_t - 1),\ 0,\ 1\bigr), \\
+    v_{t+1} &= v_t + \Bigl(\tfrac{u_{t+1}\,T_{\max}}{m} - g + w_t\Bigr)\Delta t, \qquad w_t \sim \mathcal{N}(0, \sigma_w^2), \\
+    z_{t+1} &= z_t + v_{t+1}\,\Delta t, \\
+    b_{t+1} &= \max\bigl(0,\ b_t - \kappa\, u_{t+1}\,\Delta t\bigr).
+\end{align}
+Następnie obliczana jest nagroda i sprawdzane są warunki zakończenia. Zgodnie z interfejsem Gymnasium metoda zwraca dwie flagi: \texttt{terminated} (porażka: rozbicie, wyjście poza zakres, pusta bateria) oraz \texttt{truncated} (osiągnięcie limitu kroków). Rozróżnienie to jest istotne dla algorytmu uczenia (podrozdział~\ref{sec:agent-rl}). W słowniku \texttt{info} zwracane są dane pomocnicze niewidoczne dla agenta: wysokość, wartość zakłócenia, przynależność do strefy docelowej i powód zakończenia epizodu.
+
+Poprawność środowiska sprawdza skrypt \nolinkurl{scripts/test_env.py} (12 testów, wszystkie zaliczone): kończenie epizodów przez agenta losowego bez błędów programu, rozbicie przy ciągłym zmniejszaniu ciągu, wylot poza zakres przy ciągłym zwiększaniu, utrzymanie stałej wysokości w zawisie bez wiatru przez cały epizod, wyczerpanie baterii, ograniczenie ciągu do przedziału $[0,1]$, odrzucenie niedozwolonej akcji oraz powtarzalność przebiegu dla tego samego ziarna. Środowisko przechodzi także test zgodności \texttt{check\_env} z biblioteki Gymnasium.
 
 \subsection{Agent bazowy}
 
-Należy opisać agenta losowego, heurystycznego albo inny baseline wykorzystany do porównania z agentem uczącym się.
+Zaimplementowano trzech agentów bazowych (plik \nolinkurl{src/agents/baselines.py}) o wspólnym interfejsie \texttt{reset()} i \texttt{act(obs)}:
+\begin{itemize}
+    \item \textbf{Agent losowy} wybiera każdą akcję z równym prawdopodobieństwem i stanowi dolną granicę jakości.
+    \item \textbf{Agent progowy} ustala pożądany ciąg $u_{\mathrm{des}} = 0{,}6$, gdy dron jest poniżej strefy docelowej ($e_t < -0{,}1$~m), $u_{\mathrm{des}} = 0{,}4$, gdy jest powyżej, oraz $u_{\mathrm{des}} = 0{,}5$ w strefie. Nie uwzględnia prędkości, więc reprezentuje naiwną regułę bez wiedzy o bezwładności.
+    \item \textbf{Regulator PID} wyznacza pożądany ciąg
+    \begin{equation}
+        u_{\mathrm{des}} = 0{,}5 + K_p\,(-e_t) + K_i \sum_{k \le t} (-e_k)\,\Delta t + K_d\,(-v_t),
+    \end{equation}
+    gdzie w członie różniczkującym wykorzystano prędkość $v_t$ (pochodna błędu wysokości). Całka jest ograniczona do przedziału $[-5, 5]$.
+\end{itemize}
+Ponieważ akcja zmienia ciąg tylko o $\delta_u$, agent progowy i PID wybierają akcję przybliżającą bieżący ciąg $u_t$ do $u_{\mathrm{des}}$: zwiększenie, jeśli $u_{\mathrm{des}} > u_t + \delta_u/2$, zmniejszenie, jeśli $u_{\mathrm{des}} < u_t - \delta_u/2$, a w pozostałych przypadkach utrzymanie ciągu.
+
+Aby porównanie z agentem uczącym się było uczciwe, wzmocnienia PID dobrano przeglądem siatki 60 kombinacji ($K_p \in \{0{,}08; 0{,}12; 0{,}2; 0{,}3; 0{,}5\}$, $K_d \in \{0{,}1; 0{,}15; 0{,}25; 0{,}4\}$, $K_i \in \{0; 0{,}01; 0{,}05\}$, skrypt \nolinkurl{experiments/tune_pid.py}) na 50 epizodach o ziarnach 0--49, rozłącznych z epizodami oceny. Najwyższy średni zwrot uzyskano dla $K_p = 0{,}3$, $K_i = 0$, $K_d = 0{,}25$. Pierwotnie przyjęte wzmocnienia ($K_p = 0{,}12$, $K_d = 0{,}15$) dawały jedynie 45\% kroków w strefie docelowej, co pokazuje, że strojenie było konieczne.
+
+Agentów bazowych oceniono na 100 epizodach o ziarnach 1000--1099 (skrypt \nolinkurl{run_baselines.py} w katalogu \nolinkurl{experiments/}). Na tych samych epizodach oceniany jest agent uczący się. Wyniki zestawiono w tabeli~\ref{tab:bazowi}, a przykładowy przebieg epizodu przedstawiono na rysunku~\ref{fig:bazowi}. Agent losowy kończy każdy epizod porażką po średnio 57 krokach. Agent progowy rzadko kończy epizod porażką, ale oscyluje wokół celu z narastającą amplitudą, ponieważ nie hamuje w porę. Regulator PID utrzymuje wysokość w strefie docelowej przez 92\% kroków i osiąga sukces we wszystkich epizodach. Wszyscy agenci zużywają zbliżoną ilość energii (około 0{,}5 baterii), ponieważ sam zawis wymaga połowy ciągu.
+
+\begin{table}[h]
+\centering
+\caption{Wyniki agentów bazowych (100 epizodów, ziarna 1000--1099).}
+\label{tab:bazowi}
+\begin{tabular}{lrrrr}
+\toprule
+Agent & Średni zwrot & Sukces & Porażki & Kroki w strefie \\
+\midrule
+Losowy & $-126{,}2 \pm 13{,}5$ & 0\% & 100\% & 3\% \\
+Progowy & $-146{,}9 \pm 75{,}4$ & 0\% & 6\% & 4\% \\
+PID & $337{,}8 \pm 12{,}2$ & 100\% & 0\% & 92\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.85\textwidth]{../results/baselines_przebieg.png}
+    \caption{Przebieg wysokości i ciągu w przykładowym epizodzie (ziarno 1000) dla agentów bazowych.}
+    \label{fig:bazowi}
+\end{figure}
 
 \subsection{Agent uczący się}
+\label{sec:agent-rl}
 
-Należy opisać zastosowany algorytm RL lub DRL, jego parametry oraz sposób implementacji. W przypadku Q-tab należy opisać reprezentację tablicy wartości. W przypadku DRL należy opisać wejścia modelu, wyjścia modelu, architekturę oraz sposób uczenia.
+Agentem uczącym się jest tablicowy Q-learning (plik \nolinkurl{src/agents/qlearning.py}). Ciągła obserwacja jest dyskretyzowana zgodnie z tabelą~\ref{tab:dyskretyzacja}. Przedziały błędu wysokości są gęstsze blisko celu, a środkowy przedział odpowiada dokładnie strefie docelowej $|e_t| \le 0{,}1$~m. Ciąg przyjmuje tylko wartości będące wielokrotnością $\delta_u$, więc ma dokładnie 21 poziomów. Poziom baterii w pierwszej wersji nie jest uwzględniany (jeden przedział), ponieważ w ciągu 20~s epizodu nie ogranicza on realnie działania drona.
+
+\begin{table}[h]
+\centering
+\caption{Dyskretyzacja obserwacji.}
+\label{tab:dyskretyzacja}
+\begin{tabular}{p{0.22\textwidth}p{0.50\textwidth}p{0.16\textwidth}}
+\toprule
+Składowa & Granice przedziałów & Liczba \\
+\midrule
+Błąd $e_t$ [m] & $-3;\allowbreak\ -1{,}5;\allowbreak\ -0{,}75;\allowbreak\ -0{,}3;\allowbreak\ -0{,}1;\allowbreak\ 0{,}1;\allowbreak\ 0{,}3;\allowbreak\ 0{,}75;\allowbreak\ 1{,}5;\allowbreak\ 3$ & 11 \\
+Prędkość $v_t$ [m/s] & $-2;\allowbreak\ -1;\allowbreak\ -0{,}5;\allowbreak\ -0{,}2;\allowbreak\ 0{,}2;\allowbreak\ 0{,}5;\allowbreak\ 1;\allowbreak\ 2$ & 9 \\
+Ciąg $u_t$ & poziomy $0; 0{,}05; \ldots; 1$ & 21 \\
+Bateria $b_t$ & brak podziału & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Tablica wartości Q jest tablicą \texttt{numpy} o wymiarach $11 \times 9 \times 21 \times 1 \times 3$ (2079 stanów i 3 akcje), zainicjalizowaną zerami. Ponieważ nagrody są przeważnie ujemne, zerowa inicjalizacja jest optymistyczna i dodatkowo zachęca do eksploracji. Po każdym kroku wartości są aktualizowane regułą Q-learningu:
+\begin{equation}
+    Q(s_t, a_t) \leftarrow Q(s_t, a_t) + \alpha \bigl( y_t - Q(s_t, a_t) \bigr),
+\end{equation}
+gdzie cel aktualizacji $y_t$ wynosi
+\begin{equation}
+    y_t = \begin{cases} r_t & \text{gdy epizod zakończył się porażką}, \\ r_t + \gamma \max_{a} Q(s_{t+1}, a) & \text{w przeciwnym razie.} \end{cases}
+\end{equation}
+Po porażce nie istnieje stan następny, więc cel aktualizacji to sama nagroda. Przy osiągnięciu limitu kroków stan następny istnieje (dron mógłby lecieć dalej), dlatego wartość stanu następnego jest uwzględniana.
+
+Akcje w trakcie uczenia są wybierane strategią $\varepsilon$-zachłanną, a remisy wartości Q są rozstrzygane losowo. Parametry pierwszej wersji: $\alpha = 0{,}1$, $\gamma = 0{,}99$, 10\,000 epizodów uczenia, $\varepsilon$ malejące liniowo od 1 do 0{,}05 przez pierwsze 70\% epizodów, a następnie stałe. Uczenie jest oddzielone od ewaluacji: epizody uczące mają ziarna od 10\,000 wzwyż, a ewaluacja odbywa się na epizodach o ziarnach 1000--1099 z wyłączoną eksploracją (akcje wyłącznie zachłanne). Skrypt \nolinkurl{experiments/train_qlearning.py} zapisuje krzywą uczenia, wyniki ewaluacji oraz wyuczoną tablicę Q.
+
+W pierwszej działającej wersji (ziarno 0, czas uczenia około 2,5 minuty) agent osiągnął w ewaluacji średni zwrot $260{,}8 \pm 29{,}8$, 0\% porażek, 82\% kroków w strefie docelowej i 68\% epizodów udanych. Krzywa uczenia (rysunek~\ref{fig:krzywa}) pokazuje, że w początkowej fazie, przy wysokim $\varepsilon$, agent praktycznie się nie poprawia, a wyraźny postęp następuje po około 4000 epizodach. Agent nauczył się więc unikać porażek i utrzymywać wysokość, ale nie dorównuje regulatorowi PID. Wstępne próby z innymi ziarnami wskazują, że wynik jest wrażliwy na losowość uczenia, co zostanie zbadane w zaplanowanych eksperymentach.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.85\textwidth]{../results/qlearning_krzywa_seed0.png}
+    \caption{Krzywa uczenia agenta Q-learning (ziarno 0): zwrot w kolejnych epizodach i średnia krocząca ze 100 epizodów.}
+    \label{fig:krzywa}
+\end{figure}
 
 \section{Plan eksperymentów}
 
-Należy opisać eksperymenty zaplanowane w celu oceny działania agenta.
+Celem eksperymentów jest ocena agenta Q-learning na tle agentów bazowych oraz zbadanie wpływu najważniejszych decyzji projektowych na wynik uczenia. Zaplanowane eksperymenty zestawiono w tabeli~\ref{tab:eksperymenty}. Każdy wariant jest porównywany z wariantem bazowym opisanym w podrozdziale~\ref{sec:agent-rl}, przy zmianie tylko jednego czynnika naraz.
 
-\begin{center}
-\begin{tabular}{p{0.24\textwidth}p{0.30\textwidth}p{0.30\textwidth}}
+\begin{table}[h]
+\centering
+\caption{Plan eksperymentów.}
+\label{tab:eksperymenty}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.06\textwidth}>{\raggedright\arraybackslash}p{0.40\textwidth}>{\raggedright\arraybackslash}p{0.42\textwidth}}
 \toprule
-Eksperyment & Co jest zmieniane? & Co jest mierzone? \\
+Eksp. & Co jest zmieniane? & Co jest mierzone? \\
 \midrule
-E1 & Do uzupełnienia & Do uzupełnienia \\
-E2 & Do uzupełnienia & Do uzupełnienia \\
-E3 & Do uzupełnienia & Do uzupełnienia \\
+E1 & Agent: losowy, progowy, PID, Q-learning (wariant bazowy) & Średni zwrot, skuteczność, odsetek porażek, odsetek kroków w strefie, zużycie energii \\
+E2 & Liczba epizodów uczenia: 3000, 10\,000, 20\,000 & Krzywa uczenia, wynik ewaluacji, czas uczenia \\
+E3 & Rozdzielczość dyskretyzacji $e_t$ i $v_t$: zgrubna, bazowa, gęsta & Wynik ewaluacji, szybkość uczenia, liczba stanów \\
+E4 & Parametry uczenia: $\alpha \in \{0{,}05; 0{,}1; 0{,}3\}$, $\gamma \in \{0{,}95; 0{,}99\}$ & Wynik ewaluacji, stabilność uczenia \\
+E5 & Siła wiatru: $\sigma_w \in \{0; 0{,}5; 1{,}0\}$~m/s$^2$ (uczenie i ocena) & Wynik ewaluacji Q-learningu i PID, odsetek porażek \\
+E6 & Waga kosztu energii: $\alpha_u \in \{0{,}1; 0{,}5\}$ & Zużycie energii, odsetek kroków w strefie \\
 \bottomrule
 \end{tabular}
-\end{center}
+\end{table}
 
-W tej sekcji należy wskazać:
+Ustalenia wspólne dla wszystkich eksperymentów:
 \begin{itemize}
-    \item liczbę epizodów uczenia,
-    \item liczbę powtórzeń eksperymentu albo uzasadnienie braku powtórzeń,
-    \item parametry uczenia,
-    \item metryki oceny,
-    \item warianty środowiska, map lub funkcji nagrody,
-    \item sposób porównania z agentem bazowym.
+    \item \textbf{Liczba epizodów uczenia:} 10\,000 w wariancie bazowym (w E2 zmieniana).
+    \item \textbf{Powtórzenia:} każdy wariant uczony jest z 5 różnymi ziarnami (0--4), ponieważ wstępne próby wykazały dużą zmienność wyników między ziarnami. Raportowana jest średnia i odchylenie standardowe po ziarnach.
+    \item \textbf{Parametry uczenia:} $\alpha = 0{,}1$, $\gamma = 0{,}99$, $\varepsilon$ od 1 do 0{,}05 przez 70\% epizodów (w E4 zmieniane).
+    \item \textbf{Metryki:} średni zwrot, skuteczność (odsetek epizodów bez porażki z co najmniej 80\% kroków w strefie docelowej), odsetek porażek z podziałem na przyczyny, odsetek kroków w strefie docelowej, zużycie energii oraz długość epizodu.
+    \item \textbf{Warianty środowiska i nagrody:} siła wiatru (E5) i waga kosztu energii (E6). Eksperyment E6 wynika z obserwacji, że w obecnej postaci składnik energii słabo różnicuje strategie, ponieważ zawis wymaga stałego ciągu.
+    \item \textbf{Porównanie z agentem bazowym:} wszyscy agenci są oceniani na tych samych 100 epizodach (ziarna 1000--1099), z wyłączoną eksploracją agenta uczącego się. Głównym punktem odniesienia jest regulator PID, a agent losowy i progowy wyznaczają dolną granicę jakości.
+    \item \textbf{Wykresy:} krzywe uczenia (średnia i rozrzut po ziarnach), wykresy słupkowe metryk dla wariantów oraz przykładowe przebiegi wysokości i ciągu.
 \end{itemize}
 
 \section{Wyniki}
