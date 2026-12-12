@@ -1,0 +1,2 @@
+agent,seed,episodes,mean_return,std_return,success_rate,failure_rate,mean_steps,mean_zone_fraction,mean_energy_used
+Q-learning,0,100,260.83947927884407,29.794006678221727,0.68,0.0,400.0,0.822525,0.5000225034356117
