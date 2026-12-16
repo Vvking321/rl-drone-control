@@ -25,9 +25,45 @@ pip install -r requirements.txt
 python scripts/check_env.py
 ```
 
-### 3. Uruchomienie projektu i eksperymentów
+### 3. Testy środowiska
 
-Skrypty środowiska, agentów i eksperymentów pojawią się w `src/` i `experiments/`. Ta sekcja zostanie jeszcze uzupełniona o polecenia odtwarzające wyniki zapisywane w `results/`.
+```
+python scripts/test_env.py
+```
+
+Sprawdza przypadki brzegowe symulacji (rozbicie, wylot poza zakres, pusta bateria, zawis bez wiatru, obcięcie ciągu, niedozwolona akcja, powtarzalność). Oczekiwany wynik: `12/12 testów zaliczonych`.
+
+### 4. Eksperymenty
+
+Wszystkie polecenia uruchamia się z katalogu głównego repozytorium. Wyniki trafiają do `results/`.
+
+| Polecenie | Co robi | Wyniki |
+|---|---|---|
+| `python experiments/tune_pid.py` | dobór wzmocnień regulatora PID (przegląd 60 kombinacji, ziarna 0–49) | wypis w konsoli |
+| `python experiments/run_baselines.py` | ocena agentów bazowych (losowy, progowy, PID) na 100 epizodach (ziarna 1000–1099) | `baselines.csv`, `baselines_przebieg.png` |
+| `python experiments/train_qlearning.py` | uczenie agenta Q-learning (10 000 epizodów) i ocena na tych samych 100 epizodach | `qlearning_eval_seed0.csv`, `qlearning_krzywa_seed0.png`, `qtable_seed0.npy`, `qlearning_returns_seed0.npy` |
+
+Uczenie z innym ziarnem lub liczbą epizodów, np.:
+
+```
+python experiments/train_qlearning.py --seed 1 --episodes 3000
+```
+
+Pozostałe parametry (`--alpha`, `--gamma`, `--eps-end`, `--eps-decay-frac`, `--eval-episodes`, `--out`) opisuje `python experiments/train_qlearning.py --help`. Wyniki są powtarzalne: te same ziarna dają te same liczby.
+
+## Struktura repozytorium
+
+```
+src/env.py                     środowisko (symulacja drona, interfejs Gymnasium)
+src/evaluate.py                uruchamianie epizodów i metryki
+src/agents/baselines.py        agenci bazowi: losowy, progowy, PID
+src/agents/qlearning.py        agent Q-learning (tablica Q)
+experiments/                   skrypty eksperymentów
+scripts/                       sprawdzenie środowiska i testy
+results/                       wyniki, wykresy, tablice Q
+report/                        sprawozdanie w LaTeX-u
+docs/                          rejestr wsparcia AI
+```
 
 ## Sprawozdanie
 
