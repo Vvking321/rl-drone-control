@@ -1,0 +1,4 @@
+# Zależności aplikacji do wizualizacji (viz/app.py); podstawowe biblioteki projektu z requirements.txt
+-r requirements.txt
+PySide6==6.12.1
+pyqtgraph==0.14.0
