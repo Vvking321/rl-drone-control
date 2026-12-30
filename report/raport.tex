@@ -141,6 +141,11 @@ Przyjęto następujące uproszczenia:
 \end{itemize}
 
 Model nie odwzorowuje rzeczywistego drona, więc wyniki nie dowodzą skuteczności sterowania na prawdziwym sprzęcie.
+Bardziej realistyczną wersję tego zadania udostępnia biblioteka \texttt{gym-pybullet-drones}~\cite{panerati2021}:
+trójwymiarowy model kwadrokoptera Crazyflie z fizyką silnika Bullet i ciągłym sterowaniem silnikami.
+Świadomie wybrano prostszy model jednowymiarowy, ponieważ pozwala on zastosować tablicowy Q-learning
+i bezpośrednio przeanalizować wyuczoną tablicę Q. W modelu 3D stan ma kilkanaście ciągłych składowych
+i wymaga aproksymacji funkcji wartości (głębokie uczenie ze wzmocnieniem).
 
 Elementy formalizacji, które mogą jeszcze wymagać korekty po pierwszych testach: wartości parametrów fizycznych, składniki i wagi funkcji nagrody, rozdzielczość dyskretyzacji obserwacji, krok zmiany ciągu $\delta_u$, definicja udanego epizodu oraz limit kroków.
 
@@ -169,8 +174,10 @@ rl-drone-control/
 |   `-- test_env.py         testy środowiska
 |-- results/                wyniki, wykresy, tablice Q
 |-- report/                 raport w LaTeX-u
-|-- docs/                   rejestr wsparcia AI
-|-- requirements.txt
+|-- docs/                   rejestr wsparcia AI, stan projektu
+|-- viz/                    aplikacja do wizualizacji
+|-- requirements.txt        biblioteki projektu
+|-- requirements-viz.txt    dodatkowe biblioteki aplikacji viz/
 `-- README.md
 \end{verbatim}
 
@@ -227,9 +234,9 @@ Zaimplementowano trzech agentów bazowych (plik \nolinkurl{src/agents/baselines.
 \end{itemize}
 Ponieważ akcja zmienia ciąg tylko o $\delta_u$, agent progowy i PID wybierają akcję przybliżającą bieżący ciąg $u_t$ do $u_{\mathrm{des}}$: zwiększenie, jeśli $u_{\mathrm{des}} > u_t + \delta_u/2$, zmniejszenie, jeśli $u_{\mathrm{des}} < u_t - \delta_u/2$, a w pozostałych przypadkach utrzymanie ciągu.
 
-Aby porównanie z agentem uczącym się było uczciwe, wzmocnienia PID dobrano przeglądem siatki 60 kombinacji ($K_p \in \{0{,}08; 0{,}12; 0{,}2; 0{,}3; 0{,}5\}$, $K_d \in \{0{,}1; 0{,}15; 0{,}25; 0{,}4\}$, $K_i \in \{0; 0{,}01; 0{,}05\}$, skrypt \nolinkurl{experiments/tune_pid.py}) na 50 epizodach o ziarnach 0--49, rozłącznych z epizodami oceny. Najwyższy średni zwrot uzyskano dla $K_p = 0{,}3$, $K_i = 0$, $K_d = 0{,}25$. Pierwotnie przyjęte wzmocnienia ($K_p = 0{,}12$, $K_d = 0{,}15$) dawały jedynie 45\% kroków w strefie docelowej, co pokazuje, że strojenie było konieczne.
+Aby porównanie z agentem uczącym się było uczciwe, wzmocnienia PID dobrano przeglądem siatki 60 kombinacji ($K_p \in \{0{,}08; 0{,}12; 0{,}2; 0{,}3; 0{,}5\}$, $K_d \in \{0{,}1; 0{,}15; 0{,}25; 0{,}4\}$, $K_i \in \{0; 0{,}01; 0{,}05\}$, skrypt \nolinkurl{experiments/tune_pid.py}) na 50 epizodach o ziarnach 0--49, rozłącznych z epizodami oceny. Najwyższy średni zwrot uzyskano dla $K_p = 0{,}3$, $K_i = 0$, $K_d = 0{,}25$. Po strojeniu człon całkujący jest więc wyłączony i regulator działa jako PD. Jest to zrozumiałe, ponieważ zakłócenie ma zerową średnią, a ciąg zawisu jest znany, więc nie powstaje stały uchyb, który całka miałaby usuwać. W dalszej części zachowano nazwę PID. Pierwotnie przyjęte wzmocnienia ($K_p = 0{,}12$, $K_i = 0{,}01$, $K_d = 0{,}15$) dawały jedynie 45\% kroków w strefie docelowej, co pokazuje, że strojenie było konieczne.
 
-Agentów bazowych oceniono na 100 epizodach o ziarnach 1000--1099 (skrypt \nolinkurl{run_baselines.py} w katalogu \nolinkurl{experiments/}). Na tych samych epizodach oceniany jest agent uczący się. Wyniki zestawiono w tabeli~\ref{tab:bazowi}, a przykładowy przebieg epizodu przedstawiono na rysunku~\ref{fig:bazowi}. Agent losowy kończy każdy epizod porażką po średnio 57 krokach. Agent progowy rzadko kończy epizod porażką, ale oscyluje wokół celu z narastającą amplitudą, ponieważ nie hamuje w porę. Regulator PID utrzymuje wysokość w strefie docelowej przez 92\% kroków i osiąga sukces we wszystkich epizodach. Wszyscy agenci zużywają zbliżoną ilość energii (około 0{,}5 baterii), ponieważ sam zawis wymaga połowy ciągu.
+Agentów bazowych oceniono na 100 epizodach o ziarnach 1000--1099 (skrypt \nolinkurl{run_baselines.py} w katalogu \nolinkurl{experiments/}). Na tych samych epizodach oceniany jest agent uczący się. Wyniki zestawiono w tabeli~\ref{tab:bazowi}, a przykładowy przebieg epizodu przedstawiono na rysunku~\ref{fig:bazowi}. Agent losowy kończy każdy epizod porażką po średnio 57 krokach. Agent progowy rzadko kończy epizod porażką, ale oscyluje wokół celu z narastającą amplitudą, ponieważ nie hamuje w porę. Regulator PID utrzymuje wysokość w strefie docelowej przez 92\% kroków i osiąga sukces we wszystkich epizodach. Agenci, którzy przetrwali cały epizod, zużyli zbliżoną ilość energii (0{,}49--0{,}51 baterii), niezależnie od jakości sterowania. Wynika to z fizyki modelu: aby dron pozostał w dozwolonym zakresie wysokości, średni ciąg w epizodzie musi być bliski ciągowi zawisu, a zużycie baterii jest proporcjonalne do ciągu. Agent losowy zużywa średnio tylko 0{,}07 baterii, ponieważ jego epizody szybko kończą się porażką.
 
 \begin{table}[h]
 \centering
@@ -274,7 +281,7 @@ Bateria $b_t$ & brak podziału & 1 \\
 \end{tabular}
 \end{table}
 
-Tablica wartości Q jest tablicą \texttt{numpy} o wymiarach $11 \times 9 \times 21 \times 1 \times 3$ (2079 stanów i 3 akcje), zainicjalizowaną zerami. Ponieważ nagrody są przeważnie ujemne, zerowa inicjalizacja jest optymistyczna i dodatkowo zachęca do eksploracji. Po każdym kroku wartości są aktualizowane regułą Q-learningu:
+Tablica wartości Q jest tablicą \texttt{numpy} o wymiarach $11 \times 9 \times 21 \times 1 \times 3$ (2079 stanów i 3 akcje), zainicjalizowaną zerami. Z dala od celu nagrody są ujemne, więc zerowa inicjalizacja jest tam optymistyczna i zachęca do sprawdzania nieużytych jeszcze akcji. W pobliżu strefy docelowej, gdzie dzięki bonusowi wartości Q są dodatnie (po nauczeniu do około 73), efekt ten nie występuje i eksplorację zapewnia strategia $\varepsilon$-zachłanna. Po każdym kroku wartości są aktualizowane regułą Q-learningu:
 \begin{equation}
     Q(s_t, a_t) \leftarrow Q(s_t, a_t) + \alpha \bigl( y_t - Q(s_t, a_t) \bigr),
 \end{equation}
@@ -378,30 +385,44 @@ Należy również wskazać, jak odtworzyć eksperymenty oraz gdzie zapisywane s�
 
 \section{Wsparcie AI}
 
-W tej sekcji należy obowiązkowo opisać wykorzystanie narzędzi sztucznej inteligencji. Jeżeli student nie korzystał z takich narzędzi, należy wpisać jednoznaczną informację, że nie korzystano ze wsparcia AI.
+W projekcie korzystano z asystenta AI Claude (Anthropic, claude.ai, tryb Cowork). Zakres pomocy był szeroki: kod środowiska, agentów, testów i skryptów eksperymentów oraz tekst rozdziałów 2--5 powstały z jego udziałem. Poszczególne etapy zestawiono w tabeli~\ref{tab:ai}. Podano nazwy modeli skonfigurowanych w danej sesji.
 
-\begin{center}
-\begin{tabular}{p{0.13\textwidth}p{0.19\textwidth}p{0.21\textwidth}p{0.27\textwidth}}
+\begin{table}[h]
+\centering
+\caption{Wykorzystanie narzędzi AI.}
+\label{tab:ai}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.13\textwidth}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.36\textwidth}}
 \toprule
-Data & Narzędzie/model & Cel użycia & Transkrypt / link / zakres \\
+Data & Narzędzie/model & Cel użycia & Zakres \\
 \midrule
-Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
-Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+27.10.2026 & Claude Sonnet 5.5 & Konsultacja koncepcji & Analiza karty przedmiotu, propozycja tematu i zakresu projektu \\
+13--14.11.2026 & Claude Sonnet 5.5 & Etap E1 & Analiza zasad projektu, szkielet repozytorium, README, tekst rozdziałów 2--3 \\
+11--12.12.2026 & Claude Opus 5.5 & Etap E2 & Kod środowiska, testów, agentów bazowych i Q-learningu, strojenie PID, skrypty eksperymentów, tekst rozdziałów 4--5 \\
+12.12.2026 & Claude, model: \textbf{DO UZUPEŁNIENIA} & Wizualizacja & Aplikacja w katalogu \nolinkurl{viz/} (osobna sesja) \\
+16--17.12.2026 & Claude Opus 5.5 & Dokumentacja & Aktualizacja README, omówienie wyników i dalszych kierunków \\
+30.12.2026 & Claude Opus 5.5 i 5.6 & Weryfikacja projektu & Opis stanu projektu, przegląd kodu i raportu, wskazanie i poprawa błędów w opisie, uzupełnienie tej sekcji \\
 \bottomrule
 \end{tabular}
-\end{center}
+\end{table}
 
 Należy zapisać transkrypty rozmów z modelami AI wraz z datą oraz nazwą modelu. Jeżeli rozmowa odbywała się poza narzędziami programistycznymi, należy dodatkowo udostępnić całą rozmowę poprzez link, o ile użyte narzędzie umożliwia takie udostępnienie.
 
-Student powinien także wyjaśnić, które elementy wygenerowane lub zasugerowane przez AI zostały samodzielnie sprawdzone, zmodyfikowane albo odrzucone.
+\textbf{Sprawdzone samodzielnie:} na własnym komputerze uruchomiono środowisko, strojenie PID, ocenę agentów bazowych i uczenie agenta Q-learning. Wyniki zapisane w katalogu \nolinkurl{results/} pochodzą z tych uruchomień.
+
+\textbf{Zmodyfikowane lub odrzucone:} uproszczono zaproponowany przez AI zapis dynamiki i funkcji nagrody w rozdziale~3. Zrezygnowano z propozycji użycia gotowego środowiska \texttt{gym-pybullet-drones} na rzecz własnej symulacji.
 
 \section{Literatura}
 
-W tej sekcji należy wskazać wykorzystane źródła: książki, artykuły naukowe, dokumentację bibliotek, materiały wykładowe oraz inne źródła użyte podczas pracy nad projektem.
-
+\begingroup
+\renewcommand{\section}[2]{}% ukrywa drugi nagłówek dodawany przez thebibliography
 \begin{thebibliography}{9}
 \bibitem{sutton_barto}
 R. S. Sutton, A. G. Barto, \textit{Reinforcement Learning: An Introduction}, 2nd ed., MIT Press, 2018.
+\bibitem{panerati2021}
+J. Panerati, H. Zheng, S. Zhou, J. Xu, A. Prorok, A. P. Schoellig, \textit{Learning to Fly -- a Gym Environment
+with PyBullet Physics for Reinforcement Learning of Multi-agent Quadcopter Control}, IROS 2021, arXiv:2103.02142.
 \end{thebibliography}
+\endgroup
 
 \end{document}

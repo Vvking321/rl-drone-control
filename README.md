@@ -62,7 +62,8 @@ experiments/                   skrypty eksperymentów
 scripts/                       sprawdzenie środowiska i testy
 results/                       wyniki, wykresy, tablice Q
 report/                        sprawozdanie w LaTeX-u
-docs/                          rejestr wsparcia AI
+docs/                          rejestr wsparcia AI, stan projektu
+viz/                           aplikacja do wizualizacji (opis w viz/README.md)
 ```
 
 ## Sprawozdanie
@@ -71,7 +72,8 @@ Sprawozdanie znajduje się w katalogu `report/` (plik `raport.tex`). Kompilacja:
 
 ```
 cd report
-latexmk -pdf raport.tex
+pdflatex raport.tex
+pdflatex raport.tex
 ```
 
 ## Wsparcie AI
