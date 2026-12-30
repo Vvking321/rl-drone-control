@@ -168,7 +168,8 @@ rl-drone-control/
 |-- experiments/
 |   |-- tune_pid.py         dobór wzmocnień regulatora PID
 |   |-- run_baselines.py    ocena agentów bazowych
-|   `-- train_qlearning.py  uczenie i ocena agenta Q-learning
+|   |-- train_qlearning.py  uczenie i ocena agenta Q-learning
+|   `-- run_experiments.py  eksperymenty E1-E5 z rozdziału 5
 |-- scripts/
 |   |-- check_env.py        sprawdzenie zainstalowanych bibliotek
 |   `-- test_env.py         testy środowiska
@@ -221,6 +222,7 @@ Następnie obliczana jest nagroda i sprawdzane są warunki zakończenia. Zgodnie
 Poprawność środowiska sprawdza skrypt \nolinkurl{scripts/test_env.py} (12 testów, wszystkie zaliczone): kończenie epizodów przez agenta losowego bez błędów programu, rozbicie przy ciągłym zmniejszaniu ciągu, wylot poza zakres przy ciągłym zwiększaniu, utrzymanie stałej wysokości w zawisie bez wiatru przez cały epizod, wyczerpanie baterii, ograniczenie ciągu do przedziału $[0,1]$, odrzucenie niedozwolonej akcji oraz powtarzalność przebiegu dla tego samego ziarna. Środowisko przechodzi także test zgodności \texttt{check\_env} z biblioteki Gymnasium.
 
 \subsection{Agent bazowy}
+\label{sec:agent-bazowy}
 
 Zaimplementowano trzech agentów bazowych (plik \nolinkurl{src/agents/baselines.py}) o wspólnym interfejsie \texttt{reset()} i \texttt{act(obs)}:
 \begin{itemize}
@@ -316,13 +318,18 @@ Eksp. & Co jest zmieniane? & Co jest mierzone? \\
 \midrule
 E1 & Agent: losowy, progowy, PID, Q-learning (wariant bazowy) & Średni zwrot, skuteczność, odsetek porażek, odsetek kroków w strefie, zużycie energii \\
 E2 & Liczba epizodów uczenia: 3000, 10\,000, 20\,000 & Krzywa uczenia, wynik ewaluacji, czas uczenia \\
-E3 & Rozdzielczość dyskretyzacji $e_t$ i $v_t$: zgrubna, bazowa, gęsta & Wynik ewaluacji, szybkość uczenia, liczba stanów \\
+E3 & Rozdzielczość dyskretyzacji $e_t$ i $v_t$: zgrubna (735 stanów), bazowa (2079), gęsta (3003) & Wynik ewaluacji, szybkość uczenia, liczba stanów \\
 E4 & Parametry uczenia: $\alpha \in \{0{,}05; 0{,}1; 0{,}3\}$, $\gamma \in \{0{,}95; 0{,}99\}$ & Wynik ewaluacji, stabilność uczenia \\
-E5 & Siła wiatru: $\sigma_w \in \{0; 0{,}5; 1{,}0\}$~m/s$^2$ (uczenie i ocena) & Wynik ewaluacji Q-learningu i PID, odsetek porażek \\
-E6 & Waga kosztu energii: $\alpha_u \in \{0{,}1; 0{,}5\}$ & Zużycie energii, odsetek kroków w strefie \\
+E5 & Siła wiatru: $\sigma_w \in \{0; 0{,}5; 1{,}0\}$~m/s$^2$ (uczenie i ocena), dla siatki bazowej i gęstej & Wynik ewaluacji Q-learningu i PID, odsetek porażek \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+Siatka gęsta w E3 różni się od bazowej tylko podziałem strefy docelowej: dodano granice $\pm 0{,}03$~m dla błędu wysokości i $\pm 0{,}07$~m/s dla prędkości. W siatce bazowej środkowy przedział obejmuje całą strefę, więc agent nie odróżnia położenia przy jej górnej i dolnej krawędzi. Wstępne próby wskazują, że właśnie to ogranicza jego skuteczność.
+
+Pierwotnie planowano także eksperyment ze zmianą wagi kosztu energii $\alpha_u$. Zrezygnowano z niego, ponieważ zużycie energii w pełnym epizodzie jest w tym modelu niemal stałe (podrozdział~\ref{sec:agent-bazowy}), więc zmiana wagi przesuwa zwrot o prawie stałą wartość i nie daje agentowi rzeczywistego wyboru.
+
+Wszystkie eksperymenty uruchamia skrypt \nolinkurl{experiments/run_experiments.py}. Obejmują one 12 wariantów uczenia, czyli 60 uczeń przy 5 ziarnach. Skrypt liczy je równolegle, zapisuje wynik każdego uczenia osobno (przerwane obliczenia można wznowić), a na końcu tworzy tabele CSV i wykresy.
 
 Ustalenia wspólne dla wszystkich eksperymentów:
 \begin{itemize}
@@ -330,9 +337,10 @@ Ustalenia wspólne dla wszystkich eksperymentów:
     \item \textbf{Powtórzenia:} każdy wariant uczony jest z 5 różnymi ziarnami (0--4), ponieważ wstępne próby wykazały dużą zmienność wyników między ziarnami. Raportowana jest średnia i odchylenie standardowe po ziarnach.
     \item \textbf{Parametry uczenia:} $\alpha = 0{,}1$, $\gamma = 0{,}99$, $\varepsilon$ od 1 do 0{,}05 przez 70\% epizodów (w E4 zmieniane).
     \item \textbf{Metryki:} średni zwrot, skuteczność (odsetek epizodów bez porażki z co najmniej 80\% kroków w strefie docelowej), odsetek porażek z podziałem na przyczyny, odsetek kroków w strefie docelowej, zużycie energii oraz długość epizodu.
-    \item \textbf{Warianty środowiska i nagrody:} siła wiatru (E5) i waga kosztu energii (E6). Eksperyment E6 wynika z obserwacji, że w obecnej postaci składnik energii słabo różnicuje strategie, ponieważ zawis wymaga stałego ciągu.
+    \item \textbf{Wybór wariantu:} najlepszy wariant Q-learningu do porównania w E1 jest wybierany według średniego zwrotu na osobnych 100 epizodach walidacyjnych (ziarna 2000--2099). Wyniki końcowe pochodzą z epizodów testowych (ziarna 1000--1099), które nie biorą udziału w wyborze.
+    \item \textbf{Stabilność uczenia:} strategia jest dodatkowo oceniana na zbiorze walidacyjnym po 80, 85, 90, 95 i 100\% epizodów uczenia, ponieważ wstępne próby wykazały, że wynik tego samego agenta potrafi silnie zmieniać się między tymi momentami.
     \item \textbf{Porównanie z agentem bazowym:} wszyscy agenci są oceniani na tych samych 100 epizodach (ziarna 1000--1099), z wyłączoną eksploracją agenta uczącego się. Głównym punktem odniesienia jest regulator PID, a agent losowy i progowy wyznaczają dolną granicę jakości.
-    \item \textbf{Wykresy:} krzywe uczenia (średnia i rozrzut po ziarnach), wykresy słupkowe metryk dla wariantów oraz przykładowe przebiegi wysokości i ciągu.
+    \item \textbf{Wykresy:} krzywe uczenia (średnia i rozrzut po ziarnach), wykresy skuteczności dla wariantów (każde ziarno osobno i średnia) oraz wykres stabilności strategii w końcówce uczenia.
 \end{itemize}
 
 \section{Wyniki}
@@ -385,12 +393,9 @@ Należy również wskazać, jak odtworzyć eksperymenty oraz gdzie zapisywane s�
 
 \section{Wsparcie AI}
 
-W projekcie korzystano z asystenta AI Claude (Anthropic, claude.ai, tryb Cowork). Zakres pomocy był szeroki: kod środowiska, agentów, testów i skryptów eksperymentów oraz tekst rozdziałów 2--5 powstały z jego udziałem. Poszczególne etapy zestawiono w tabeli~\ref{tab:ai}. Podano nazwy modeli skonfigurowanych w danej sesji.
+W projekcie korzystano z asystenta AI Claude (Anthropic, claude.ai, tryb Cowork). Zakres pomocy był szeroki: kod środowiska, agentów, testów i skryptów eksperymentów oraz tekst rozdziałów 2--5 powstały z jego udziałem. Poszczególne etapy zestawiono w poniższej tabeli. Podano nazwy modeli skonfigurowanych w danej sesji.
 
-\begin{table}[h]
-\centering
-\caption{Wykorzystanie narzędzi AI.}
-\label{tab:ai}
+\begin{center}
 \small
 \begin{tabular}{>{\raggedright\arraybackslash}p{0.13\textwidth}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.36\textwidth}}
 \toprule
@@ -402,11 +407,12 @@ Data & Narzędzie/model & Cel użycia & Zakres \\
 12.12.2026 & Claude, model: \textbf{DO UZUPEŁNIENIA} & Wizualizacja & Aplikacja w katalogu \nolinkurl{viz/} (osobna sesja) \\
 16--17.12.2026 & Claude Opus 5.5 & Dokumentacja & Aktualizacja README, omówienie wyników i dalszych kierunków \\
 30.12.2026 & Claude Opus 5.5 i 5.6 & Weryfikacja projektu & Opis stanu projektu, przegląd kodu i raportu, wskazanie i poprawa błędów w opisie, uzupełnienie tej sekcji \\
+30.12.2026 & Claude Opus 5.6 & Eksperymenty & Wskazanie przyczyny słabego wyniku (zbyt szeroki przedział dyskretyzacji), skrypt \nolinkurl{run_experiments.py}, drobna rozbudowa funkcji \texttt{train()}, aktualizacja rozdziału~5 \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{center}
 
-Należy zapisać transkrypty rozmów z modelami AI wraz z datą oraz nazwą modelu. Jeżeli rozmowa odbywała się poza narzędziami programistycznymi, należy dodatkowo udostępnić całą rozmowę poprzez link, o ile użyte narzędzie umożliwia takie udostępnienie.
+Transkrypty rozmów: \textbf{DO UZUPEŁNIENIA (link do udostępnionej rozmowy oraz do sesji dotyczącej wizualizacji)}.
 
 \textbf{Sprawdzone samodzielnie:} na własnym komputerze uruchomiono środowisko, strojenie PID, ocenę agentów bazowych i uczenie agenta Q-learning. Wyniki zapisane w katalogu \nolinkurl{results/} pochodzą z tych uruchomień.
 

@@ -23,10 +23,16 @@ from agents.qlearning import QLearningAgent  # noqa: E402
 from evaluate import run_episode, summarize  # noqa: E402
 
 
-def train(agent, episodes, eps_start, eps_end, eps_decay_frac, seed):
-    """Pętla uczenia. Epsilon maleje liniowo przez część epizodów, potem jest stały."""
-    env = DroneAltitudeEnv()
-    returns, eval_points = [], []
+def train(agent, episodes, eps_start, eps_end, eps_decay_frac, seed,
+          env=None, on_episode=None, verbose=True):
+    """Pętla uczenia. Epsilon maleje liniowo przez część epizodów, potem jest stały.
+
+    env        - środowisko (domyślnie standardowe DroneAltitudeEnv),
+    on_episode - funkcja wywoływana po każdym epizodzie z jego numerem (od 1),
+    verbose    - czy wypisywać postęp.
+    """
+    env = DroneAltitudeEnv() if env is None else env
+    returns = []
     decay_episodes = max(1, int(episodes * eps_decay_frac))
     for ep in range(episodes):
         agent.epsilon = max(eps_end, eps_start - (eps_start - eps_end) * ep / decay_episodes)
@@ -40,7 +46,9 @@ def train(agent, episodes, eps_start, eps_end, eps_decay_frac, seed):
             if terminated or truncated:
                 break
         returns.append(total)
-        if (ep + 1) % max(1, episodes // 10) == 0:
+        if on_episode is not None:
+            on_episode(ep + 1)
+        if verbose and (ep + 1) % max(1, episodes // 10) == 0:
             print(f"epizod {ep + 1:5d}/{episodes} | epsilon {agent.epsilon:.2f} | "
                   f"średni zwrot (ost. 100) {np.mean(returns[-100:]):8.1f}")
     return returns

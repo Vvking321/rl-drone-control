@@ -42,6 +42,7 @@ Wszystkie polecenia uruchamia się z katalogu głównego repozytorium. Wyniki tr
 | `python experiments/tune_pid.py` | dobór wzmocnień regulatora PID (przegląd 60 kombinacji, ziarna 0–49) | wypis w konsoli |
 | `python experiments/run_baselines.py` | ocena agentów bazowych (losowy, progowy, PID) na 100 epizodach (ziarna 1000–1099) | `baselines.csv`, `baselines_przebieg.png` |
 | `python experiments/train_qlearning.py` | uczenie agenta Q-learning (10 000 epizodów) i ocena na tych samych 100 epizodach | `qlearning_eval_seed0.csv`, `qlearning_krzywa_seed0.png`, `qtable_seed0.npy`, `qlearning_returns_seed0.npy` |
+| `python experiments/run_experiments.py` | eksperymenty E1–E5: 12 wariantów × 5 ziaren (ok. 1–2 godzin, można przerwać i wznowić; próba: `--szybki`) | katalog `eksperymenty/`: tabele CSV, wykresy, przebiegi |
 
 Uczenie z innym ziarnem lub liczbą epizodów, np.:
 
